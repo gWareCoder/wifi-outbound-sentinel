@@ -590,7 +590,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     </thead>
                     <tbody>
                         ${(dev.sample_packets || []).map(p => `
-                            <tr>
+                            <tr class="packet-row" data-pkt-id="${p.id}" style="cursor:pointer;" title="Click to view full packet content & HexDump">
                                 <td>${p.timestamp_formatted}</td>
                                 <td class="font-mono">${p.dst_ip}</td>
                                 <td><span class="badge badge-pulse">${p.protocol}</span></td>
@@ -609,10 +609,97 @@ document.addEventListener('DOMContentLoaded', () => {
         modal.classList.add('active');
     }
 
+    /* Modal Packet Inspector Viewer */
+    function showPacketModal(pkt) {
+        if (!pkt) return;
+        const modal = document.getElementById('packetModal');
+        const title = document.getElementById('modalPacketTitle');
+        const body = document.getElementById('modalPacketBody');
+
+        if (!modal || !title || !body) return;
+
+        title.innerHTML = `<i class="fa-solid fa-cube"></i> Packet #${pkt.packet_num} (${pkt.id}) Content Inspector`;
+        
+        body.innerHTML = `
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 16px;">
+                <div>
+                    <h3 style="color:#fff; font-size:16px;">${escapeHtml(pkt.summary)}</h3>
+                    <div class="text-muted" style="margin-top:4px;">Captured at ${pkt.timestamp_formatted} | Total Frame Size: ${pkt.length} bytes</div>
+                </div>
+                <span class="badge badge-${pkt.risk_level.toLowerCase()}" style="font-size:12px; padding:6px 12px;">${pkt.risk_level} RISK</span>
+            </div>
+
+            ${pkt.anomalies && pkt.anomalies.length > 0 ? `
+                <div class="alert-item" style="margin-bottom: 16px;">
+                    <div class="alert-item-header"><i class="fa-solid fa-triangle-exclamation"></i> Security Anomalies Identified:</div>
+                    <div class="alert-item-body">
+                        ${pkt.anomalies.map(a => `<div>• ${escapeHtml(a)}</div>`).join('')}
+                    </div>
+                </div>
+            ` : ''}
+
+            <div class="device-metrics" style="margin-bottom: 16px;">
+                <div class="metric-item"><span class="metric-label">Source Host / MAC:</span> <span class="metric-val font-mono">${pkt.src_ip} (${pkt.src_mac})</span></div>
+                <div class="metric-item"><span class="metric-label">Destination Host / WAN:</span> <span class="metric-val font-mono">${pkt.dst_ip} (${pkt.dst_mac})</span></div>
+                <div class="metric-item"><span class="metric-label">GeoIP Location:</span> <span class="metric-val">${pkt.country_flag} ${pkt.country} (${pkt.isp_org})</span></div>
+                <div class="metric-item"><span class="metric-label">Domain / Service:</span> <span class="metric-val text-cyan">${escapeHtml(pkt.domain || 'N/A')} [Port :${pkt.dst_port}]</span></div>
+            </div>
+
+            <!-- Layer Breakdown -->
+            <div class="layer-box" style="margin-bottom: 14px;">
+                <div class="layer-title"><i class="fa-solid fa-layer-group"></i> Protocol Layer Headers</div>
+                <div><strong>Ethernet L2:</strong> <code>${pkt.layer_breakdown.ethernet.src}</code> ➔ <code>${pkt.layer_breakdown.ethernet.dst}</code></div>
+                <div><strong>IPv4 L3:</strong> <code>${pkt.src_ip}</code> ➔ <code>${pkt.dst_ip}</code> (TTL 64)</div>
+                <div><strong>Transport L4:</strong> <code>:${pkt.src_port}</code> ➔ <code>:${pkt.dst_port}</code> [${pkt.protocol}]</div>
+            </div>
+
+            <!-- Decoded Text Content -->
+            ${pkt.text_preview ? `
+                <div style="margin-top: 14px; margin-bottom: 6px; font-weight: 600; color: #fff;">Decoded Text / String Content Snippet:</div>
+                <div style="background: rgba(0,230,118,0.06); border: 1px solid rgba(0,230,118,0.2); padding: 12px; border-radius: 8px; font-family: var(--font-mono); color: #00e676; margin-bottom: 16px; white-space: pre-wrap; font-size:12px; max-height: 180px; overflow-y: auto;">${escapeHtml(pkt.text_preview)}</div>
+            ` : ''}
+
+            <!-- HexDump Content -->
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 6px;">
+                <div style="font-weight: 600; color: #fff;">Raw 16-Byte HexDump & ASCII Matrix:</div>
+                <button class="btn btn-secondary btn-sm" id="btnCopyHexModal"><i class="fa-regular fa-copy"></i> Copy Hex</button>
+            </div>
+            <div class="hexdump-box" id="modalHexdumpView" style="max-height:220px; overflow-y:auto;">${escapeHtml(pkt.hexdump)}</div>
+        `;
+
+        modal.classList.add('active');
+
+        document.getElementById('btnCopyHexModal')?.addEventListener('click', () => {
+            navigator.clipboard.writeText(pkt.hexdump);
+            alert("HexDump content copied to clipboard!");
+        });
+    }
+
     /* Event Listeners Initialization */
     function initEventListeners() {
-        // Delegated click listener for dynamic inspect buttons and tab filter jumps
-        document.addEventListener('click', (e) => {
+        // Delegated click listener for dynamic inspect buttons, packet rows, and tab filter jumps
+        document.addEventListener('click', async (e) => {
+            // Packet Row Click Handler
+            const packetRow = e.target.closest('.packet-row');
+            if (packetRow) {
+                const pktId = packetRow.getAttribute('data-pkt-id');
+                if (pktId) {
+                    let pkt = currentPackets.find(p => p.id === pktId);
+                    if (!pkt) {
+                        try {
+                            const res = await fetch(`/api/packets/${pktId}`).then(r => r.json());
+                            if (res.success) pkt = res.packet;
+                        } catch(err) {}
+                    }
+                    if (pkt) {
+                        selectedPacket = pkt;
+                        renderPacketDetailView(pkt);
+                        showPacketModal(pkt);
+                    }
+                }
+                return;
+            }
+
             const inspectBtn = e.target.closest('.btn-inspect-dev');
             if (inspectBtn) {
                 const ip = inspectBtn.getAttribute('data-ip');
@@ -634,6 +721,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                 }
             }
+        });
+
+        // Close packet content modal button
+        document.getElementById('btnClosePacketModal')?.addEventListener('click', () => {
+            document.getElementById('packetModal')?.classList.remove('active');
         });
 
         // Modal close button
