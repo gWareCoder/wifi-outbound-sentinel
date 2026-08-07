@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NetExfil Sentinel - Wi-Fi Outbound Data & Device Analyzer</title>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+    <!-- FontAwesome 6 -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Vis.js Network Graph -->
+    <script type="text/javascript" src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Custom Stylesheet -->
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body class="dark-theme">
+
+    <!-- Top Navigation Header -->
+    <header class="app-header">
+        <div class="header-left">
+            <div class="brand-logo">
+                <i class="fa-solid fa-shield-halved logo-icon"></i>
+                <div class="brand-text">
+                    <span class="brand-title">NETEXFIL <span class="accent-cyan">SENTINEL</span></span>
+                    <span class="brand-subtitle">Wi-Fi Outbound Data & Device Profiler</span>
+                </div>
+            </div>
+            <div class="status-badge live-badge" id="statusIndicator">
+                <span class="pulse-dot"></span>
+                <span id="statusModeText">SIMULATED WI-FI NETWORK</span>
+            </div>
+        </div>
+
+        <nav class="header-nav">
+            <button class="nav-btn active" data-tab="tab-dashboard">
+                <i class="fa-solid fa-diagram-project"></i> Network Map
+            </button>
+            <button class="nav-btn" data-tab="tab-devices">
+                <i class="fa-solid fa-network-wired"></i> Devices (<span id="navDeviceCount">0</span>)
+            </button>
+            <button class="nav-btn" data-tab="tab-destinations">
+                <i class="fa-solid fa-earth-americas"></i> WAN Targets
+            </button>
+            <button class="nav-btn" data-tab="tab-packets">
+                <i class="fa-solid fa-list-check"></i> Packet Inspector
+            </button>
+            <button class="nav-btn" data-tab="tab-import">
+                <i class="fa-solid fa-file-import"></i> Log Importer
+            </button>
+            <button class="nav-btn" data-tab="tab-settings">
+                <i class="fa-solid fa-sliders"></i> Settings
+            </button>
+        </nav>
+
+        <div class="header-right">
+            <button class="btn btn-secondary btn-sm" id="btnScanNow">
+                <i class="fa-solid fa-arrows-rotate"></i> Refresh Network
+            </button>
+            <button class="btn btn-primary btn-sm" id="btnExportData">
+                <i class="fa-solid fa-download"></i> Export Report
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Application Body -->
+    <main class="app-container">
+
+        <!-- Stat Cards Row -->
+        <section class="stat-summary-grid">
+            <div class="stat-card">
+                <div class="stat-icon cyan"><i class="fa-solid fa-laptop-house"></i></div>
+                <div class="stat-info">
+                    <span class="stat-label">Wi-Fi Devices Found</span>
+                    <span class="stat-value" id="statTotalDevices">0</span>
+                    <span class="stat-sub">Active on Local Subnet</span>
+                </div>
+            </div>
+
+            <div class="stat-card">
+                <div class="stat-icon purple"><i class="fa-solid fa-paper-plane"></i></div>
+                <div class="stat-info">
+                    <span class="stat-label">Transmitting Outside WAN</span>
+                    <span class="stat-value" id="statOutboundDevices">0</span>
+                    <span class="stat-sub">Sending External Telemetry</span>
+                </div>
+            </div>
+
+            <div class="stat-card">
+                <div class="stat-icon blue"><i class="fa-solid fa-database"></i></div>
+                <div class="stat-info">
+                    <span class="stat-label">Outbound Volume</span>
+                    <span class="stat-value" id="statOutboundVolume">0 KB</span>
+                    <span class="stat-sub"><span id="statOutboundPackets">0</span> packets captured</span>
+                </div>
+            </div>
+
+            <div class="stat-card danger-card">
+                <div class="stat-icon red"><i class="fa-solid fa-triangle-exclamation"></i></div>
+                <div class="stat-info">
+                    <span class="stat-label">Threat & Exfil Alerts</span>
+                    <span class="stat-value text-danger" id="statThreatAlerts">0</span>
+                    <span class="stat-sub">Anomalous / Unencrypted</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 1: DASHBOARD / NETWORK TOPOLOGY MAP -->
+        <section class="tab-content active" id="tab-dashboard">
+            <div class="dashboard-grid">
+                <!-- Left: Network Picture Topology Canvas -->
+                <div class="panel network-picture-panel">
+                    <div class="panel-header">
+                        <div class="panel-title">
+                            <i class="fa-solid fa-circle-nodes"></i> Wi-Fi Network Picture & Outbound Data Flows
+                        </div>
+                        <div class="panel-actions">
+                            <span class="legend-item"><span class="dot dot-router"></span> Gateway</span>
+                            <span class="legend-item"><span class="dot dot-local"></span> Wi-Fi Device</span>
+                            <span class="legend-item"><span class="dot dot-wan"></span> External WAN Target</span>
+                            <span class="legend-item"><span class="dot dot-threat"></span> Rogue / Alert Node</span>
+                            <button class="btn btn-icon" id="btnFitGraph" title="Center Topology"><i class="fa-solid fa-expand"></i></button>
+                        </div>
+                    </div>
+                    <div class="topology-container" id="networkTopologyGraph"></div>
+                    <div class="topology-hint">
+                        <i class="fa-solid fa-hand-pointer"></i> Click any node to inspect device or external destination traffic details.
+                    </div>
+                </div>
+
+                <!-- Right Column: Outbound Bandwidth & Recent Threats -->
+                <div class="right-dashboard-col">
+                    <div class="panel chart-panel">
+                        <div class="panel-header">
+                            <div class="panel-title"><i class="fa-solid fa-chart-line"></i> Live Outbound Bandwidth</div>
+                            <span class="badge badge-pulse">Real-time</span>
+                        </div>
+                        <div class="chart-wrapper">
+                            <canvas id="bandwidthChart"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="panel alerts-panel">
+                        <div class="panel-header">
+                            <div class="panel-title"><i class="fa-solid fa-shield-virus"></i> Active Outbound Security Anomalies</div>
+                        </div>
+                        <div class="alerts-list" id="activeAlertsList">
+                            <!-- Populated dynamically -->
+                            <div class="empty-placeholder">
+                                <i class="fa-solid fa-circle-check"></i> Monitoring network... No high-severity threats detected.
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 2: WI-FI DEVICE ROSTER -->
+        <section class="tab-content" id="tab-devices">
+            <div class="panel">
+                <div class="panel-header">
+                    <div class="panel-title">
+                        <i class="fa-solid fa-network-wired"></i> Discovered Wi-Fi Devices & Outbound Profiling
+                    </div>
+                    <div class="filter-bar">
+                        <input type="text" class="form-input" id="searchDevicesInput" placeholder="Filter by IP, MAC, Hostname, Vendor...">
+                        <select class="form-select" id="filterDeviceRisk">
+                            <option value="ALL">All Risk Levels</option>
+                            <option value="CRITICAL">Critical Alerts</option>
+                            <option value="HIGH">High Risk</option>
+                            <option value="MEDIUM">Medium Risk</option>
+                            <option value="LOW">Low Risk</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="device-cards-grid" id="deviceCardsContainer">
+                    <!-- Dynamic Device Cards -->
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 3: WAN DESTINATIONS -->
+        <section class="tab-content" id="tab-destinations">
+            <div class="panel">
+                <div class="panel-header">
+                    <div class="panel-title"><i class="fa-solid fa-earth-americas"></i> External Destination Targets (Outside Local Network)</div>
+                </div>
+                <div class="table-responsive">
+                    <table class="data-table" id="wanTargetsTable">
+                        <thead>
+                            <tr>
+                                <th>External WAN IP</th>
+                                <th>Country / Flag</th>
+                                <th>Domain / Org</th>
+                                <th>Transmitting Devices</th>
+                                <th>Outbound Volume</th>
+                                <th>Packets Sent</th>
+                                <th>Protocols</th>
+                                <th>Risk Indicator</th>
+                            </tr>
+                        </thead>
+                        <tbody id="wanTargetsTbody">
+                            <!-- Populated dynamically -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 4: PACKET INSPECTOR & EXAMPLE VIEWER -->
+        <section class="tab-content" id="tab-packets">
+            <div class="packet-inspector-layout">
+                <!-- Left: Packet List -->
+                <div class="panel packet-list-panel">
+                    <div class="panel-header">
+                        <div class="panel-title"><i class="fa-solid fa-list-check"></i> Captured Outbound Packet Stream</div>
+                        <div class="filter-row">
+                            <input type="text" class="form-input form-input-sm" id="packetSearch" placeholder="Search payload, domain, IP...">
+                            <select class="form-select form-select-sm" id="packetProtoFilter">
+                                <option value="">All Protocols</option>
+                                <option value="HTTP">HTTP</option>
+                                <option value="TLS">TLS / HTTPS</option>
+                                <option value="DNS">DNS</option>
+                                <option value="UDP">UDP</option>
+                                <option value="TCP">TCP</option>
+                            </select>
+                            <select class="form-select form-select-sm" id="packetRiskFilter">
+                                <option value="">All Risk</option>
+                                <option value="HIGH">High / Critical</option>
+                                <option value="MEDIUM">Medium</option>
+                                <option value="LOW">Low</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="table-responsive packet-table-wrapper">
+                        <table class="data-table packet-table" id="packetTable">
+                            <thead>
+                                <tr>
+                                    <th>#</th>
+                                    <th>Time</th>
+                                    <th>Source Device</th>
+                                    <th>Destination WAN</th>
+                                    <th>Country</th>
+                                    <th>Proto</th>
+                                    <th>Size</th>
+                                    <th>Risk</th>
+                                </tr>
+                            </thead>
+                            <tbody id="packetTbody">
+                                <!-- Dynamic packets -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Right: Detailed Packet Viewer (Examples & HexDump) -->
+                <div class="panel packet-detail-panel" id="packetDetailContainer">
+                    <div class="panel-header">
+                        <div class="panel-title"><i class="fa-solid fa-magnifying-glass"></i> Packet Example & Hex Inspector</div>
+                        <button class="btn btn-secondary btn-sm" id="btnCopyHex"><i class="fa-regular fa-copy"></i> Copy Raw Hex</button>
+                    </div>
+                    <div class="packet-detail-body" id="packetDetailContent">
+                        <div class="select-prompt">
+                            <i class="fa-solid fa-cube text-muted"></i>
+                            <p>Select any packet from the table on the left to inspect its detailed headers, exfiltration analysis, and raw HexDump preview.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 5: LOG & PCAP IMPORTER -->
+        <section class="tab-content" id="tab-import">
+            <div class="panel">
+                <div class="panel-header">
+                    <div class="panel-title"><i class="fa-solid fa-file-import"></i> Import Custom Network Logs or PCAPs</div>
+                </div>
+                <div class="import-dropzone" id="logDropzone">
+                    <i class="fa-solid fa-cloud-arrow-up dropzone-icon"></i>
+                    <h3>Drag & Drop Log Files Here</h3>
+                    <p>Supports DNS masq logs, Syslog, Zeek conn.log, Suricata JSON, Wireshark export files, or custom CSV logs.</p>
+                    <input type="file" id="logFileInput" class="file-input-hidden" accept=".txt,.log,.csv,.json,.pcap,.pcapng">
+                    <button class="btn btn-primary" onclick="document.getElementById('logFileInput').click()">
+                        <i class="fa-solid fa-folder-open"></i> Browse File
+                    </button>
+                </div>
+
+                <div class="import-results" id="importResults" style="display: none;">
+                    <h3><i class="fa-solid fa-circle-check text-success"></i> Log Processing Complete</h3>
+                    <p id="importResultsText"></p>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 6: SETTINGS & CONFIGURATION -->
+        <section class="tab-content" id="tab-settings">
+            <div class="panel settings-panel">
+                <div class="panel-header">
+                    <div class="panel-title"><i class="fa-solid fa-sliders"></i> Application & Detection Rule Configuration</div>
+                </div>
+
+                <form id="configForm" class="config-grid">
+                    <div class="form-group">
+                        <label class="form-label"><i class="fa-solid fa-tower-cell"></i> Network Interface</label>
+                        <select class="form-select" id="cfgInterface">
+                            <option value="wlan0">wlan0 (Wireless LAN)</option>
+                            <option value="eth0">eth0 (Ethernet)</option>
+                            <option value="any">any (All System Interfaces)</option>
+                            <option value="simulation">Simulated Wi-Fi Network</option>
+                        </select>
+                        <span class="form-help">Select the active physical interface or simulated engine mode.</span>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label"><i class="fa-solid fa-sitemap"></i> Local Subnet CIDR Range</label>
+                        <input type="text" class="form-input" id="cfgSubnetCidr" value="192.168.86.0/24">
+                        <span class="form-help">IP addresses outside this block are classified as External WAN traffic.</span>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label"><i class="fa-solid fa-gauge-high"></i> High Volume Alert Threshold (Bytes)</label>
+                        <input type="number" class="form-input" id="cfgHighVolume" value="1500" min="100" step="100">
+                        <span class="form-help">Flag single packets exceeding this byte length sending outside local network.</span>
+                    </div>
+
+                    <div class="form-group form-check-group">
+                        <label class="checkbox-container">
+                            <input type="checkbox" id="cfgUnencrypted" checked>
+                            <span class="checkmark"></span>
+                            <span class="checkbox-label">Alert on Unencrypted Sensitive Outbound Telemetry (HTTP/MQTT)</span>
+                        </label>
+                    </div>
+
+                    <div class="form-actions">
+                        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Save & Apply Configuration</button>
+                    </div>
+                </form>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Device Packets Modal -->
+    <div class="modal-overlay" id="deviceModal">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h3 class="modal-title" id="modalDeviceTitle"><i class="fa-solid fa-laptop"></i> Device Details</h3>
+                <button class="modal-close" id="btnCloseModal">&times;</button>
+            </div>
+            <div class="modal-body" id="modalDeviceBody">
+                <!-- Populated dynamically -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Application Script -->
+    <script src="/static/js/app.js"></script>
+</body>
+</html>
