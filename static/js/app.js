@@ -343,13 +343,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 </button>
             </div>
         `).join('');
-
-        document.querySelectorAll('.btn-inspect-dev').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                const ip = btn.getAttribute('data-ip');
-                openDeviceModal(ip);
-            });
-        });
     }
 
     /* Render WAN Targets Matrix Table */
@@ -590,7 +583,7 @@ document.addEventListener('DOMContentLoaded', () => {
             </div>
 
             <h4 style="color:#fff; margin-bottom: 10px;">Recent Packet Transmissions (${(dev.sample_packets || []).length}):</h4>
-            <div class="table-responsive" style="max-height: 250px; overflow-y: auto;">
+            <div class="table-responsive" style="max-height: 220px; overflow-y: auto; margin-bottom: 14px;">
                 <table class="data-table">
                     <thead>
                         <tr><th>Time</th><th>Destination</th><th>Protocol</th><th>Summary</th></tr>
@@ -607,6 +600,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     </tbody>
                 </table>
             </div>
+
+            <button class="btn btn-primary btn-sm btn-filter-packets-dev" data-ip="${dev.ip}" style="width: 100%;">
+                <i class="fa-solid fa-list-check"></i> Filter All Packets for ${dev.ip} in Packet Inspector
+            </button>
         `;
 
         modal.classList.add('active');
@@ -614,6 +611,31 @@ document.addEventListener('DOMContentLoaded', () => {
 
     /* Event Listeners Initialization */
     function initEventListeners() {
+        // Delegated click listener for dynamic inspect buttons and tab filter jumps
+        document.addEventListener('click', (e) => {
+            const inspectBtn = e.target.closest('.btn-inspect-dev');
+            if (inspectBtn) {
+                const ip = inspectBtn.getAttribute('data-ip');
+                if (ip) openDeviceModal(ip);
+                return;
+            }
+
+            const filterBtn = e.target.closest('.btn-filter-packets-dev');
+            if (filterBtn) {
+                const ip = filterBtn.getAttribute('data-ip');
+                if (ip) {
+                    document.getElementById('deviceModal')?.classList.remove('active');
+                    const packetTabBtn = document.querySelector('[data-tab="tab-packets"]');
+                    if (packetTabBtn) packetTabBtn.click();
+                    const searchInput = document.getElementById('packetSearch');
+                    if (searchInput) {
+                        searchInput.value = ip;
+                        renderPacketTable();
+                    }
+                }
+            }
+        });
+
         // Modal close button
         document.getElementById('btnCloseModal')?.addEventListener('click', () => {
             document.getElementById('deviceModal')?.classList.remove('active');
